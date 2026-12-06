@@ -656,6 +656,7 @@ function generateQuestion() {
     answerInput.value = "";
     answerInput2.value = "";
     feedback.textContent = "";
+    feedback.style.color = "";
 
     // the second box only shows when the question needs two answers
     answerInput2.hidden = !askingBoth;
@@ -778,6 +779,7 @@ function checkAnswer() {
         feedback.textContent = "Incorrect! The answer was " + answerText;
 
         incorrectStreak++;
+        feedback.style.color = "#C62828";
         correctStreak = 0;
 
         // the same pattern applies for incorrect answers
