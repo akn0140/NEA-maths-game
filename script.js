@@ -80,6 +80,10 @@ let coins = 0;
 const ROUND_TIME = 60; // seconds, const means value can never be reassigned
 let timeLeft = ROUND_TIME;
 let countdownInterval;
+let nextQuestionTimeout;
+let roundActive = false;
+let saveInProgress = false;
+let unsavedResult = false;
 let selectedCategory = "speed";
 let shapeDimensions = {};
 
@@ -97,6 +101,9 @@ let askingBoth = false;     // true when the question needs two answers
 let signedInPupil = null;   // holds the class code and pupil code once signed in
 
 async function signIn() {
+    if (loginButton.disabled) {
+        return;
+    }
 
     loginButton.disabled = true;      // stops double clicks while we wait for the server
     loginMessage.textContent = "";
@@ -135,11 +142,16 @@ pupilCodeInput.addEventListener("keydown", function(event) {
 
 signOutButton.addEventListener("click", async function() {
 
+    signOutButton.disabled = true;
     try {
         await requestJson("/api/pupil/logout", {});
     } catch (error) {
-        // even if this fails, we still send the pupil back to the login screen
+        document.getElementById("account-message").textContent = error.message;
+        signOutButton.disabled = false;
+        return;
     }
+
+    signOutButton.disabled = false;
 
     signedInPupil = null;
 
@@ -241,6 +253,11 @@ function startCustomRound() {
 
 
 function startGame() {
+    if (!leaveResults()) {
+        return;
+    }
+    clearTimeout(nextQuestionTimeout);
+    roundActive = true;
 
     // resets all values back to 0 when new game starts
     correctAnswers = 0;
@@ -303,6 +320,7 @@ function startRoundTimer() {
 pauseButton.addEventListener("click", pauseGame);  // when pause button clicked pauseGame function is ran
 
 function pauseGame() {
+    clearTimeout(nextQuestionTimeout);
 
     clearInterval(countdownInterval);  //  stops the timer counting down while paused
 
@@ -372,7 +390,12 @@ function resumeGame() {
     pauseMenu.hidden = true;
     gameScreen.hidden = false;
 
-    startRoundTimer();
+    if (waitingForNext) {
+        nextQuestion();
+    }
+    if (roundActive) {
+        startRoundTimer();
+    }
 }
 
     restartButton.addEventListener("click", function() {
@@ -382,6 +405,8 @@ function resumeGame() {
 });
 
 homeButton.addEventListener("click", function() {
+    roundActive = false;
+    clearTimeout(nextQuestionTimeout);
 
     clearInterval(countdownInterval);  //  makes sure the old timer definitely stops
 
@@ -391,6 +416,8 @@ homeButton.addEventListener("click", function() {
 });
 
 changeTopicButton.addEventListener("click", function() {
+    roundActive = false;
+    clearTimeout(nextQuestionTimeout);
 
     clearInterval(countdownInterval);
 
@@ -697,7 +724,7 @@ function drawLShape(dims) {
 
 function checkAnswer() {
 
-        if (waitingForNext) {
+    if (!roundActive || gameScreen.hidden || waitingForNext) {
         return;   // already answered, ignore extra Enter or clicks
     }
 
@@ -738,7 +765,7 @@ function checkAnswer() {
         correctStreak++;
         incorrectStreak = 0;
 
-        if (correctStreak >= 3) {
+        if (correctStreak >= 3 && difficulty < 3) {
 
             difficulty++;
             coins = coins + 10;
@@ -771,13 +798,16 @@ function checkAnswer() {
     waitingForNext = true;
 
     // gives user 1 second to read feedback
-    setTimeout(nextQuestion, 1000);
+    nextQuestionTimeout = setTimeout(nextQuestion, 1000);
 }
 
 
 //    NEXT QUESTION
 
 function nextQuestion() {
+    if (!roundActive || gameScreen.hidden) {
+        return;
+    }
 
     if (gameMode === "timed") {
 
@@ -800,7 +830,7 @@ function nextQuestion() {
 function drawRectangle(width, height) {
 
     // scales the numbers up so small rectangles are still visible on screen
-    let scale = 10;
+    let scale = Math.min(10, 230 / width, 230 / height);
     let displayWidth = width * scale;
     let displayHeight = height * scale;
 
@@ -850,18 +880,43 @@ function saveRound() {
 }
 
 async function sendResult() {
+    if (saveInProgress) {
+        return;
+    }
+    saveInProgress = true;
+    unsavedResult = true;
+    playAgainButton.disabled = true;
+    resultsHomeButton.disabled = true;
 
     retrySaveButton.hidden = true;
     saveMessage.textContent = "Saving...";
 
     try {
         await requestJson("/api/pupil/results", roundResult);   // sends it to the server
+        unsavedResult = false;
         saveMessage.textContent = "Score saved.";
 
     } catch (error) {
         saveMessage.textContent = error.message;
         retrySaveButton.hidden = false;   // lets the pupil try again
+    } finally {
+        saveInProgress = false;
+        playAgainButton.disabled = false;
+        resultsHomeButton.disabled = false;
     }
+}
+
+// Keep the failed result available until the pupil retries or chooses to leave.
+function leaveResults() {
+    if (saveInProgress) {
+        return false;
+    }
+    if (unsavedResult && !confirm("This score has not been saved. Leave it behind?")) {
+        return false;
+    }
+    unsavedResult = false;
+    retrySaveButton.hidden = true;
+    return true;
 }
 
 retrySaveButton.addEventListener("click", sendResult);
@@ -870,6 +925,12 @@ retrySaveButton.addEventListener("click", sendResult);
 //   END ROUND
 
 function endRound() {
+    if (!roundActive) {
+        return;
+    }
+    roundActive = false;
+    clearTimeout(nextQuestionTimeout);
+    retrySaveButton.hidden = true;
 
     clearInterval(countdownInterval);
 
@@ -993,6 +1054,9 @@ function drawBarChart(data) {
 playAgainButton.addEventListener("click", startGame);
 
 resultsHomeButton.addEventListener("click", function() {
+    if (!leaveResults()) {
+        return;
+    }
 
     resultsScreen.hidden = true;
     startScreen.hidden = false;
