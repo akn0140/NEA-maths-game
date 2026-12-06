@@ -332,6 +332,26 @@ function showPupil() {
         pupilSummary.appendChild(line);
     });
 
+    const topicSummary = document.getElementById("topic-summary");
+    topicSummary.replaceChildren();
+    for (const game of data.games) {
+        const topicRounds = rounds.filter(function(round) {
+            return round.gameCode === game.code;
+        });
+        let attempted = 0;
+        let correct = 0;
+        for (const round of topicRounds) {
+            attempted += round.attempted;
+            correct += round.score;
+        }
+        if (attempted > 0) {
+            const line = document.createElement("p");
+            line.textContent = game.name + ": " + correct + " out of " + attempted +
+                " (" + Math.round(correct / attempted * 100) + "%)";
+            topicSummary.appendChild(line);
+        }
+    }
+
     roundList.innerHTML = "";
 
     if (rounds.length === 0) {
@@ -372,3 +392,24 @@ async function start() {
 }
 
 start();
+// Refresh also runs when the teacher returns from another tab.
+async function refreshResults() {
+    if (loginSection.hidden) {
+        try {
+            await loadData();
+            if (!pupilView.hidden) {
+                showPupil();
+            } else if (!classView.hidden) {
+                showClass();
+            } else {
+                showClasses();
+            }
+        } catch (error) {
+            loginMessage.textContent = error.message;
+            showOnly(loginSection);
+        }
+    }
+}
+
+document.getElementById("refresh-btn").addEventListener("click", refreshResults);
+window.addEventListener("focus", refreshResults);
